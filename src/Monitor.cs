@@ -54,6 +54,7 @@ namespace DangerousConnection
     {
         public readonly Historico Servidor = new Historico(1300), Cloudflare = new Historico(3700), Roteador = new Historico(1000);
         public readonly Sonda Sonda = new Sonda();
+        public readonly Caminho Caminho = new Caminho();
         public readonly DateTime Inicio = DateTime.Now;
         public volatile RedeLocal Rede = new RedeLocal();
         public volatile Diagnostico Atual = new Diagnostico();
@@ -63,7 +64,7 @@ namespace DangerousConnection
 
         readonly List<Evento> eventos = new List<Evento>();
         readonly Dictionary<int, Partida> partidas = new Dictionary<int, Partida>();
-        volatile IPAddress destino;
+        volatile IPAddress destino, ultimoDestino;
 
         /// <summary>Só para testes: "rede", "provedor", "servidor" ou "pc" finge um problema após 25 s.</summary>
         public static string Simular = "";
@@ -86,7 +87,7 @@ namespace DangerousConnection
             {
                 if (destino == null)
                     destino = Dns.GetHostAddresses(Jogo.Host).FirstOrDefault(a => a.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork);
-                double ms = destino == null ? -1 : Sonda.Medir(destino);
+                double ms = destino == null || Fingir("corte") ? -1 : Sonda.Medir(destino);
                 if (Fingir("servidor")) ms = ms < 0 ? ms : ms + 260;
                 if (Fingir("provedor") && ms >= 0) ms += 150;
                 if (ms < 0) destino = null;
@@ -96,11 +97,19 @@ namespace DangerousConnection
             {
                 var ip = destino;
                 if (ip == null && Cloudflare.Total == 0) return;
-                double ms = ip == null ? -1 : Pingar(ip);
+                double ms = ip == null || Fingir("corte") ? -1 : Pingar(ip);
                 if (Fingir("provedor") && ms >= 0) ms += 150;
                 Cloudflare.Juntar(ms);
             });
             Tarefa.Repetir(15000, () => Rede = RedeLocal.Ler());
+            Tarefa.Repetir(8000, () =>
+            {
+                // Mesmo sem internet, testa de novo o último destino: mostra até que nó a conexão chega.
+                var ip = destino;
+                if (ip != null) ultimoDestino = ip; else ip = ultimoDestino;
+                if (Fingir("corte")) Caminho.CorteDeTeste = 9;
+                if (ip != null) Caminho.Medir(ip);
+            });
             Tarefa.Repetir(1000, () =>
             {
                 var r = Rede.Roteador;
@@ -383,8 +392,8 @@ namespace DangerousConnection
                               "Your router is failing to reply. Check the cable and restart the router."));
             else if (cf.Total >= 4 && cf.Boas == 0)
                 Por(d, "internet", Nivel.Ruim, new Txt("Sem internet", "No internet"), new Txt(
-                    "A conexão parou depois do teu PC. Reinicie o roteador ou fale com o teu provedor.",
-                    "The connection stops after your PC. Restart the router or contact your provider."));
+                    "A conexão não chega ao jogo. Veja no caminho abaixo até onde ela vai, reinicie o roteador ou fale com o provedor.",
+                    "The connection does not reach the game. See in the path below how far it gets, restart the router or contact your provider."));
             else if (d.Provedor.Nivel >= Nivel.Atencao)
                 Por(d, "provedor", d.Provedor.Nivel, new Txt("Problema no teu provedor de internet", "Problem at your internet provider"), new Txt(
                     "A tua casa está bem, mas a conexão piora logo depois. Se continuar, mande o relatório para o provedor.",
@@ -440,6 +449,11 @@ namespace DangerousConnection
                     "{0}: average {1}, lowest {2}, highest {3}, {4:0.0}% unanswered ({5} samples)"),
                     x.N, f(x.H.Media), f(x.H.Menor), f(x.H.Maior), x.H.Falhas, x.H.Total));
             s.AppendLine(L.T("Ping medido pelo jogo: ", "Ping measured by the game: ") + f(PingNoJogo));
+            s.AppendLine();
+            s.AppendLine(L.T("Caminho até o jogo:", "Path to the game:"));
+            foreach (var t in Caminho.Trechos(Rede.Roteador))
+                s.AppendLine("  " + t.Nome + (t.Dono == "" ? "" : " (" + t.Dono + ")") + ": " + f(t.Ms) + ", " + t.Nos.Count + L.T(" nós", " hops"));
+            s.AppendLine("  " + L.T("Servidor do jogo", "Game server") + ": " + f(Servidor.Resumir(60).Mediana));
             s.AppendLine();
             s.AppendLine(L.T("Acontecimentos:", "Events:"));
             foreach (var e in Eventos) s.AppendLine(e.Quando.ToString("HH:mm:ss") + "  " + e.Texto);

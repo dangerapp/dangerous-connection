@@ -13,7 +13,7 @@ using System.Windows.Forms;
 [assembly: AssemblyTitle("Dangerous Connection")]
 [assembly: AssemblyProduct("Dangerous Connection")]
 [assembly: AssemblyDescription("Ping monitor for Pirates Empire")]
-[assembly: AssemblyVersion("1.0.0.0")]
+[assembly: AssemblyVersion("1.2.0.0")]
 
 namespace DangerousConnection
 {
@@ -27,6 +27,8 @@ namespace DangerousConnection
         {
             for (int i = 0; i + 1 < a.Length; i++)
             {
+                if (a[i] == "--rato") Tela.RatoDeTeste = new Point(int.Parse(a[i + 1].Split(',')[0]), int.Parse(a[i + 1].Split(',')[1]));
+                if (a[i] == "--altura") Tela.AlturaDeTeste = int.Parse(a[i + 1]);
                 if (a[i] == "--simular") Monitor.Simular = a[i + 1];
                 if (a[i] == "--logs") { Jogo.PastaDeLogs = a[i + 1]; Monitor.LogDeTeste = true; }
             }
@@ -151,17 +153,17 @@ namespace DangerousConnection
         readonly Botao btMini, btRelatorio, btAvisos, btIdioma;
         readonly System.Windows.Forms.Timer relogio = new System.Windows.Forms.Timer();
         readonly NotifyIcon bandeja = new NotifyIcon();
-        readonly Font fTitulo = new Font("Segoe UI Semibold", 18), fGigante = new Font("Segoe UI Semibold", 38),
-            fDiag = new Font("Segoe UI Semibold", 18), fValor = new Font("Segoe UI Semibold", 13), fSecao = new Font("Segoe UI Semibold", 11),
-            fNormal = new Font("Segoe UI", 10), fForte = new Font("Segoe UI Semibold", 10), fMini = new Font("Segoe UI", 9);
+        readonly Font fTitulo, fGigante, fDiag, fValor, fSecao, fNormal, fForte, fMini;
         static readonly StringFormat Tipo = StringFormat.GenericTypographic;
         readonly Image logo;
         readonly float k;
         Mini mini;
         bool avisos = true;
         DateTime ultimoAviso = DateTime.MinValue;
-        Point? rato;
-        const double Janela = 300;
+        Point? rato = RatoDeTeste;
+        public static Point? RatoDeTeste;
+        const double Janela = 300, Altura = 864;
+        public static int AlturaDeTeste; // só para testes: finge uma tela mais baixa
 
         static string ArquivoConfig { get { return Path.Combine(Application.StartupPath, "config.txt"); } }
         float F(double v) { return (float)(v * k); }
@@ -169,12 +171,19 @@ namespace DangerousConnection
 
         public Tela(bool abrirMini)
         {
-            using (var g = CreateGraphics()) k = g.DpiX / 96f;
-            logo = Image.FromStream(Assembly.GetExecutingAssembly().GetManifestResourceStream("icone.png"));
+            float dpi;
+            using (var g = CreateGraphics()) dpi = g.DpiX / 96f;
+            // Em telas pequenas a janela inteira encolhe para caber.
+            k = Math.Min(dpi, (float)(((AlturaDeTeste > 0 ? AlturaDeTeste : Screen.PrimaryScreen.WorkingArea.Height) - 40 * dpi) / Altura));
+            Func<string, double, Font> fonte = (nome, pt) => new Font(nome, F(pt * 96 / 72), GraphicsUnit.Pixel);
+            const string forte = "Segoe UI Semibold", leve = "Segoe UI";
+            fTitulo = fonte(forte, 18); fGigante = fonte(forte, 38); fDiag = fonte(forte, 18); fValor = fonte(forte, 13);
+            fSecao = fonte(forte, 11); fNormal = fonte(leve, 10); fForte = fonte(forte, 10); fMini = fonte(leve, 9);
+            logo = Image.FromStream(Assembly.GetExecutingAssembly().GetManifestResourceStream("logo.png"));
             Icon = Icon.ExtractAssociatedIcon(Application.ExecutablePath);
             Text = Programa.Nome;
             AutoScaleMode = AutoScaleMode.None;
-            ClientSize = new Size((int)F(1000), (int)F(744));
+            ClientSize = new Size((int)F(1000), (int)F(Altura));
             FormBorderStyle = FormBorderStyle.FixedSingle;
             MaximizeBox = false;
             StartPosition = FormStartPosition.CenterScreen;
@@ -232,10 +241,12 @@ namespace DangerousConnection
             catch (IOException) { } catch (UnauthorizedAccessException) { }
         }
 
+        float EscalaDaTela() { using (var g = CreateGraphics()) return g.DpiX / 96f; }
+
         void AbrirMini()
         {
             if (mini != null) return;
-            mini = new Mini(mon, k);
+            mini = new Mini(mon, EscalaDaTela());
             mini.FormClosed += (o, e) => { mini = null; Voltar(); };
             mini.Show();
             Hide();
@@ -313,18 +324,19 @@ namespace DangerousConnection
             Grafico(g);
             Detalhes(g);
             Acontecimentos(g);
+            DesenharCaminho(g); // por último: o balão dos nós fica por cima
         }
 
         void Cabecalho(Graphics g)
         {
-            g.DrawImage(logo, R(20, 14, 52, 52));
-            using (var b = new LinearGradientBrush(R(84, 10, 300, 40), Color.FromArgb(255, 226, 140), Cor.Ouro, 90f))
-                g.DrawString(Programa.Nome, fTitulo, b, F(86), F(11), Tipo);
+            g.DrawImage(logo, R(12, 6, 143, 68));
+            using (var b = new LinearGradientBrush(R(160, 10, 300, 40), Color.FromArgb(255, 226, 140), Cor.Ouro, 90f))
+                g.DrawString(Programa.Nome, fTitulo, b, F(164), F(11), Tipo);
             bool dentro = mon.Dentro;
-            Ponto(g, dentro ? Cor.Verde : mon.JogoAberto ? Cor.Laranja : Cor.Fraco, 87, 52, 8);
+            Ponto(g, dentro ? Cor.Verde : mon.JogoAberto ? Cor.Laranja : Cor.Fraco, 165, 52, 8);
             Escrever(g, dentro ? L.T("Monitorando o Pirates Empire", "Monitoring Pirates Empire")
                 : mon.JogoAberto ? L.T("Pirates Empire aberto, fora do servidor", "Pirates Empire open, not in the server")
-                : L.T("Esperando o Pirates Empire abrir", "Waiting for Pirates Empire to open"), fNormal, Cor.Fraco, 101, 46);
+                : L.T("Esperando o Pirates Empire abrir", "Waiting for Pirates Empire to open"), fNormal, Cor.Fraco, 179, 46);
             using (var b = new LinearGradientBrush(R(20, 78, 960, 2), Cor.Ouro, Cor.Fundo, 0f)) g.FillRectangle(b, R(20, 78, 960, 1.5));
         }
 
@@ -373,20 +385,103 @@ namespace DangerousConnection
             }
         }
 
+        /// <summary>Teu PC &gt;&gt;&gt; roteador &gt;&gt;&gt; provedor &gt;&gt;&gt; … &gt;&gt;&gt; servidor do jogo.</summary>
+        void DesenharCaminho(Graphics g)
+        {
+            Cartao(g, 20, 328, 960, 132);
+            Escrever(g, L.T("Caminho até o jogo", "Path to the game"), fSecao, Cor.Texto, 38, 340);
+            var d = mon.Atual;
+            var meio = mon.Caminho.Trechos(mon.Rede.Roteador);
+            if (meio.Count == 0)
+            {
+                Escrever(g, L.T("Descobrindo por onde a tua conexão passa…", "Finding out where your connection goes…"), fNormal, Cor.Fraco, 38, 390);
+                return;
+            }
+            double cf = mon.Cloudflare.Resumir(60).Mediana, srv = mon.Servidor.Resumir(14).Mediana;
+            double salto = cf >= 0 && srv > cf ? srv - cf : -1;
+
+            var nos = new List<Trecho> { new Trecho { Nome = new Txt("Teu PC", "Your PC"), Nivel = d.Pc.Nivel } };
+            nos.AddRange(meio);
+            var entrada = nos.Last();
+            entrada.Ms = cf;
+            entrada.Dono = string.IsNullOrEmpty(mon.Sonda.Entrada) ? "" : Cidades.Nome(mon.Sonda.Entrada);
+            if (entrada.Nivel != Nivel.Ruim) entrada.Nivel = d.Provedor.Nivel;
+            if (nos[1].Nome.Pt == "Teu roteador" && nos[1].Nivel != Nivel.Ruim && d.Rede.Nivel != Nivel.SemDados) nos[1].Nivel = d.Rede.Nivel;
+            nos.Add(new Trecho { Nome = new Txt("Servidor do jogo", "Game server"), Dono = L.T("Europa", "Europe"), Ms = srv, Nivel = d.Servidor.Nivel });
+
+            if (salto >= 0)
+                Direita(g, L.T("A maior demora é da Cloudflare até o servidor: ", "Most of the delay is from Cloudflare to the server: ")
+                    + (100 * salto / srv).ToString("0") + L.T("% do teu ping", "% of your ping"), fMini, salto / srv > 0.5 ? Cor.Ouro : Cor.Fundo, 962, 342);
+
+            // O último trecho é mais comprido: atravessa o oceano.
+            double passo = 838.0 / (nos.Count - 1 + 0.8), x = 75, yc = 385;
+            int fase = Environment.TickCount / 500 & 3;
+            Trecho sob = null; double xSob = 0;
+            for (int i = 0; i < nos.Count; i++)
+            {
+                var n = nos[i];
+                Color c = Cor.De(n.Nivel);
+                bool ultimo = i == nos.Count - 2;
+                if (i < nos.Count - 1)
+                {
+                    double larg = passo * (ultimo ? 1.8 : 1), a = x + 19, b = x + larg - 19;
+                    var prox = nos[i + 1].Nivel;
+                    Color cl = prox >= Nivel.Atencao ? Cor.De(prox) : Cor.Ouro;
+                    int setas = Math.Max(2, (int)((b - a) / 13));
+                    for (int s = 0; s < setas; s++)
+                    {
+                        double sx = a + (b - a) * (s + 0.5) / setas;
+                        using (var p = new Pen(Color.FromArgb((s & 3) == fase ? 255 : 90, cl), F(1.8)) { StartCap = LineCap.Round, EndCap = LineCap.Round, LineJoin = LineJoin.Round })
+                            g.DrawLines(p, new[] { new PointF(F(sx - 2.5), F(yc - 5)), new PointF(F(sx + 2.5), F(yc)), new PointF(F(sx - 2.5), F(yc + 5)) });
+                    }
+                    if (ultimo && salto >= 0) Meio(g, "+" + Formas.Ms(salto), fForte, Cor.Ouro, (a + b) / 2, yc + 14);
+                }
+                using (var p = new SolidBrush(Cor.Caixa)) g.FillEllipse(p, R(x - 14, yc - 14, 28, 28));
+                using (var p = new Pen(c, F(2))) g.DrawEllipse(p, R(x - 14, yc - 14, 28, 28));
+                string dentro = n.Nos.Count > 1 ? n.Nos.Count.ToString() : "";
+                if (dentro != "") Meio(g, dentro, fMini, Cor.Texto, x, yc - 8); else Ponto(g, c, x - 4, yc - 4, 8);
+                Meio(g, n.Nome.ToString(), fForte, Cor.Texto, x, yc + 18);
+                string sub = i == 0 ? L.T("aqui", "here") : n.Ms < 0 || n.Nivel == Nivel.Ruim && i != 1 && srv < 0 ? L.T("sem resposta", "no reply") : n.Ms < 1 ? "< 1 ms" : Formas.Ms(n.Ms);
+                Meio(g, sub, fMini, Cor.Ouro, x, yc + 35);
+                if (n.Dono != "") Meio(g, n.Dono, fMini, Cor.Fraco, x, yc + 51);
+                if (rato != null && n.Nos.Count > 0 && R(x - passo / 2, yc - 18, passo, 88).Contains(rato.Value)) { sob = n; xSob = x; }
+                x += passo * (ultimo ? 1.8 : 1);
+            }
+            if (sob != null) Balao(g, sob, xSob);
+        }
+
+        /// <summary>Lista cada nó do trecho sob o mouse.</summary>
+        void Balao(Graphics g, Trecho t, double x)
+        {
+            double w = 250, h = 40 + t.Nos.Count * 19, bx = Math.Max(24, Math.Min(x - w / 2, 976 - w)), by = 462;
+            h = Math.Min(h, Altura - by - 8);
+            using (var p = Formas.Redondo(R(bx, by, w, h), F(10)))
+            using (var b = new SolidBrush(Cor.Caixa))
+            using (var l = new Pen(Cor.OuroEscuro, k)) { g.FillPath(b, p); g.DrawPath(l, p); }
+            Escrever(g, t.Nos.Count == 1 ? L.T("1 nó nesta parte", "1 hop in this part") : t.Nos.Count + L.T(" nós nesta parte", " hops in this part"), fForte, Cor.Texto, bx + 14, by + 9);
+            for (int i = 0; i < t.Nos.Count && 40 + i * 19 < h - 12; i++)
+            {
+                var n = t.Nos[i]; double y = by + 32 + i * 19;
+                Escrever(g, n.Ttl + ".", fMini, Cor.Fraco, bx + 14, y);
+                Escrever(g, n.Ip == null ? L.T("não responde (é normal)", "does not reply (normal)") : n.Ip.ToString(), fMini, n.Ip == null ? Cor.Fraco : Cor.Texto, bx + 38, y);
+                if (n.Ms >= 0) Direita(g, n.Ms < 1 ? "< 1 ms" : Formas.Ms(n.Ms), fMini, Cor.Ouro, bx + w - 14, y);
+            }
+        }
+
         void Grafico(Graphics g)
         {
-            Cartao(g, 20, 328, 644, 236);
-            Escrever(g, L.T("Últimos 5 minutos", "Last 5 minutes"), fSecao, Cor.Texto, 38, 341);
+            Cartao(g, 20, 474, 644, 236);
+            Escrever(g, L.T("Últimos 5 minutos", "Last 5 minutes"), fSecao, Cor.Texto, 38, 487);
             string l2 = L.T("Até o provedor", "To your provider");
             double x2 = 644 - Largura(g, l2, fMini), x1 = x2 - 34 - Largura(g, L.T("Servidor do jogo", "Game server"), fMini);
-            Ponto(g, Cor.Ouro, x1 - 14, 348, 8); Escrever(g, L.T("Servidor do jogo", "Game server"), fMini, Cor.Fraco, x1, 344);
-            Ponto(g, Cor.Lilas, x2 - 14, 348, 8); Escrever(g, l2, fMini, Cor.Fraco, x2, 344);
+            Ponto(g, Cor.Ouro, x1 - 14, 494, 8); Escrever(g, L.T("Servidor do jogo", "Game server"), fMini, Cor.Fraco, x1, 490);
+            Ponto(g, Cor.Lilas, x2 - 14, 494, 8); Escrever(g, l2, fMini, Cor.Fraco, x2, 490);
 
             var a = mon.Servidor.Desde(Janela);
             var b = mon.Cloudflare.Desde(Janela);
             double max = a.Concat(b).Select(p => p.Value).DefaultIfEmpty(0).Max();
             double topo = Math.Max(300, Math.Ceiling(Math.Min(max, 1100) * 1.05 / 150) * 150);
-            var area = R(74, 376, 572, 168);
+            var area = R(74, 522, 572, 168);
             using (var p = new Pen(Color.FromArgb(52, 37, 82), k))
                 for (int i = 0; i <= 3; i++)
                 {
@@ -451,8 +546,8 @@ namespace DangerousConnection
 
         void Detalhes(Graphics g)
         {
-            Cartao(g, 680, 328, 300, 236);
-            Escrever(g, L.T("Detalhes", "Details"), fSecao, Cor.Texto, 698, 341);
+            Cartao(g, 680, 474, 300, 236);
+            Escrever(g, L.T("Detalhes", "Details"), fSecao, Cor.Texto, 698, 487);
             var s = mon.Servidor;
             var m = s.Resumir(60);
             var linhas = new[]
@@ -468,7 +563,7 @@ namespace DangerousConnection
             };
             for (int i = 0; i < linhas.Length; i++)
             {
-                double y = 370 + i * 23.5;
+                double y = 516 + i * 23.5;
                 Escrever(g, linhas[i][0], fMini, Cor.Fraco, 698, y);
                 Direita(g, linhas[i][1], fForte, i == 0 ? Cor.Ouro : Cor.Texto, 962, y - 1);
             }
@@ -476,15 +571,15 @@ namespace DangerousConnection
 
         void Acontecimentos(Graphics g)
         {
-            Cartao(g, 20, 578, 960, 150);
-            Escrever(g, L.T("O que aconteceu", "What happened"), fSecao, Cor.Texto, 38, 590);
+            Cartao(g, 20, 724, 960, 124);
+            Escrever(g, L.T("O que aconteceu", "What happened"), fSecao, Cor.Texto, 38, 736);
             var t = DateTime.Now - mon.Inicio;
-            Direita(g, L.T("Monitorando há ", "Monitoring for ") + (t.TotalHours >= 1 ? (int)t.TotalHours + " h " : "") + t.Minutes + " min", fMini, Cor.Fraco, 962, 592);
+            Direita(g, L.T("Monitorando há ", "Monitoring for ") + (t.TotalHours >= 1 ? (int)t.TotalHours + " h " : "") + t.Minutes + " min", fMini, Cor.Fraco, 962, 738);
             var ult = mon.Eventos;
             ult.Reverse();
-            for (int i = 0; i < Math.Min(4, ult.Count); i++)
+            for (int i = 0; i < Math.Min(3, ult.Count); i++)
             {
-                double y = 618 + i * 25;
+                double y = 764 + i * 25;
                 Escrever(g, ult[i].Quando.ToString("HH:mm:ss"), fMini, Cor.Fraco, 38, y + 1);
                 Ponto(g, Cor.De(ult[i].Nivel), 106, y + 5, 8);
                 Escrever(g, ult[i].Texto.ToString(), fNormal, ult[i].Nivel >= Nivel.Atencao ? Cor.Texto : Cor.Fraco, 124, y - 1);
